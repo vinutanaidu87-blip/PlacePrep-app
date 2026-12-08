@@ -1,0 +1,6 @@
+{
+  "name": "PlacePrep",
+  "description": "AI-Powered Campus Placement Preparation Platform with aptitude practice, AI resume analyzer, PDF resume builder, mock interviews, and placement tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
