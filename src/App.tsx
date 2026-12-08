@@ -8,7 +8,6 @@ import {
   FileText,
   GraduationCap,
   LayoutDashboard,
-  LogOut,
   Menu,
   MessageSquare,
   ShieldCheck,
@@ -17,7 +16,6 @@ import {
 } from 'lucide-react';
 import { AdminDashboard } from './components/AdminDashboard';
 import { AptitudePractice } from './components/AptitudePractice';
-import { AuthScreen } from './components/AuthScreen';
 import { DashboardOverview, type NavTab } from './components/DashboardOverview';
 import { MockInterview } from './components/MockInterview';
 import { PlacementDrives } from './components/PlacementDrives';
@@ -53,6 +51,9 @@ export default function App() {
   const [resources, setResources] = useState<LearningResource[]>([]);
   const [dailyChallenges, setDailyChallenges] = useState<DailyChallenge[]>([]);
 
+  const [bootError, setBootError] = useState<string | null>(null);
+  const [switchingRole, setSwitchingRole] = useState(false);
+
   const loadWorkspaceData = async (currentUser: StudentProfile) => {
     const [drivesRes, catalogRes] = await Promise.all([api.getDrives(), api.getCatalog()]);
     setDrives(drivesRes.drives);
@@ -62,40 +63,61 @@ export default function App() {
     setActiveTab(currentUser.role === 'admin' ? 'admin' : 'overview');
   };
 
-  useEffect(() => {
-    const bootstrap = async () => {
-      const token = getStoredToken();
-      if (!token) {
-        setBooting(false);
-        return;
-      }
-      try {
-        const res = await api.me();
-        setUser(res.user);
-        await loadWorkspaceData(res.user);
-      } catch {
-        setStoredToken(null);
-      } finally {
-        setBooting(false);
-      }
-    };
-    void bootstrap();
-  }, []);
-
-  const handleAuthenticated = async (authedUser: StudentProfile) => {
-    setAvatarError(false);
-    setUser(authedUser);
+  const initWorkspace = async () => {
+    setBooting(true);
+    setBootError(null);
     try {
-      await loadWorkspaceData(authedUser);
-    } catch {
-      // handled gracefully
+      const token = getStoredToken();
+      let activeUser: StudentProfile | null = null;
+      if (token) {
+        try {
+          const meRes = await api.me();
+          activeUser = meRes.user;
+        } catch {
+          setStoredToken(null);
+        }
+      }
+      if (!activeUser) {
+        const sessionRes = await api.session({ role: 'student' });
+        setStoredToken(sessionRes.token);
+        activeUser = sessionRes.user;
+      }
+      setAvatarError(false);
+      setUser(activeUser);
+      await loadWorkspaceData(activeUser);
+    } catch (err) {
+      setBootError(err instanceof Error ? err.message : 'Unable to load PlacePrep workspace.');
+    } finally {
+      setBooting(false);
     }
   };
 
-  const handleLogout = () => {
-    setStoredToken(null);
-    setUser(null);
-    setActiveTab('overview');
+  useEffect(() => {
+    void initWorkspace();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const handleSwitchSession = async (payload: { role?: 'student' | 'admin'; userId?: string }) => {
+    setSwitchingRole(true);
+    try {
+      const res = await api.session(payload);
+      setStoredToken(res.token);
+      setAvatarError(false);
+      setUser(res.user);
+      await loadWorkspaceData(res.user);
+      setMobileMenuOpen(false);
+    } catch {
+      // handled gracefully
+    } finally {
+      setSwitchingRole(false);
+    }
+  };
+
+  const handleProfileActivated = async (nextUser: StudentProfile, token: string) => {
+    setStoredToken(token);
+    setAvatarError(false);
+    setUser(nextUser);
+    await loadWorkspaceData(nextUser);
   };
 
   const navigateTo = (tab: NavTab, preselectTopic?: AptitudeCategory) => {
@@ -123,7 +145,22 @@ export default function App() {
   }
 
   if (!user) {
-    return <AuthScreen onAuthenticated={handleAuthenticated} />;
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6">
+        <div className="bg-white border border-slate-200 rounded-xl p-6 max-w-md text-center space-y-4">
+          <GraduationCap className="w-8 h-8 text-blue-600 mx-auto" />
+          <h2 className="font-display text-lg font-bold text-slate-900">Unable to reach PlacePrep server</h2>
+          <p className="text-sm text-slate-500">{bootError || 'Please verify the server is running and try again.'}</p>
+          <button
+            type="button"
+            onClick={() => void initWorkspace()}
+            className="px-4 py-2 text-sm font-semibold text-white bg-blue-600 hover:bg-blue-700 rounded-lg"
+          >
+            Retry Loading
+          </button>
+        </div>
+      </div>
+    );
   }
 
   const eligibleDrivesCount = drives.filter(
@@ -327,41 +364,56 @@ export default function App() {
             </button>
           )}
 
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              onClick={() => navigateTo('profile')}
-              className="flex items-center gap-2.5 min-w-0 text-left hover:opacity-85 transition-opacity"
-            >
-              {user.avatarUrl && !avatarError ? (
-                <img
-                  src={user.avatarUrl}
-                  alt={user.name}
-                  referrerPolicy="no-referrer"
-                  onError={() => setAvatarError(true)}
-                  className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
-                />
-              ) : (
-                <div className="w-8 h-8 rounded-lg bg-violet-100 text-violet-700 font-display font-bold text-xs flex items-center justify-center shrink-0">
-                  {initials}
-                </div>
-              )}
-              <div className="min-w-0">
-                <p className="text-xs font-semibold text-slate-900 truncate">{user.name}</p>
-                <p className="text-[11px] text-slate-500 truncate">
-                  {user.role === 'admin' ? 'Placement Officer' : `CGPA ${user.cgpa.toFixed(2)}`}
-                </p>
+          <button
+            type="button"
+            onClick={() => navigateTo('profile')}
+            className="w-full flex items-center gap-2.5 min-w-0 text-left hover:opacity-85 transition-opacity"
+          >
+            {user.avatarUrl && !avatarError ? (
+              <img
+                src={user.avatarUrl}
+                alt={user.name}
+                referrerPolicy="no-referrer"
+                onError={() => setAvatarError(true)}
+                className="w-8 h-8 rounded-lg object-cover border border-slate-200 shrink-0"
+              />
+            ) : (
+              <div className="w-8 h-8 rounded-lg bg-violet-100 text-violet-700 font-display font-bold text-xs flex items-center justify-center shrink-0">
+                {initials}
               </div>
-            </button>
+            )}
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-slate-900 truncate">{user.name}</p>
+              <p className="text-[11px] text-slate-500 truncate">
+                {user.role === 'admin' ? 'Placement Officer' : `CGPA ${user.cgpa.toFixed(2)}`}
+              </p>
+            </div>
+          </button>
 
+          <div className="grid grid-cols-2 p-1 bg-slate-100 rounded-lg">
             <button
               type="button"
-              onClick={handleLogout}
-              title="Sign out"
-              aria-label="Sign out"
-              className="p-2 text-slate-400 hover:text-red-600 rounded-lg hover:bg-slate-100 shrink-0 transition-colors"
+              disabled={switchingRole}
+              onClick={() => void handleSwitchSession({ role: 'student' })}
+              className={`py-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                user.role === 'student'
+                  ? 'bg-white text-slate-900 shadow-xs font-semibold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
             >
-              <LogOut className="w-4 h-4" />
+              Student
+            </button>
+            <button
+              type="button"
+              disabled={switchingRole}
+              onClick={() => void handleSwitchSession({ role: 'admin' })}
+              className={`py-1.5 text-[11px] font-medium rounded-md transition-colors whitespace-nowrap ${
+                user.role === 'admin'
+                  ? 'bg-white text-violet-700 shadow-xs font-semibold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Coordinator
             </button>
           </div>
         </div>
@@ -492,7 +544,11 @@ export default function App() {
                 />
               )}
               {activeTab === 'profile' && (
-                <StudentProfileView user={user} onUserUpdated={setUser} />
+                <StudentProfileView
+                  user={user}
+                  onUserUpdated={setUser}
+                  onProfileActivated={handleProfileActivated}
+                />
               )}
               {activeTab === 'admin' && user.role === 'admin' && (
                 <AdminDashboard onDrivesChanged={setDrives} />

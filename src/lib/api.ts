@@ -48,17 +48,29 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
   return data as T;
 }
 
+export interface StudentProfileSummary {
+  id: string;
+  name: string;
+  email: string;
+  branch: string;
+  cgpa: number;
+  targetRole: string;
+  readinessOverall: number;
+}
+
 export const api = {
-  login(email: string, password: string) {
-    return request<{ token: string; user: StudentProfile }>('/api/auth/login', {
+  session(payload: { role?: 'student' | 'admin'; userId?: string } = {}) {
+    return request<{ token: string; user: StudentProfile }>('/api/auth/session', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify(payload),
     });
+  },
+  listProfiles() {
+    return request<{ profiles: StudentProfileSummary[] }>('/api/profiles');
   },
   register(payload: {
     name: string;
     email: string;
-    password: string;
     branch: string;
     graduationYear: number;
     cgpa: number;

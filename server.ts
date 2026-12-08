@@ -21,7 +21,6 @@ import {
   recomputeReadiness,
   sanitizeUser,
   saveDatabase,
-  verifyPassword,
   type StoredUser,
 } from './server/store';
 
@@ -105,10 +104,10 @@ async function startServer() {
       res.status(400).json({ error: 'Please enter a valid college or personal email address.' });
       return;
     }
-    if (!password || typeof password !== 'string' || password.length < 6) {
-      res.status(400).json({ error: 'Password must be at least 6 characters long.' });
-      return;
-    }
+    const effectivePassword =
+      typeof password === 'string' && password.length >= 6
+        ? password
+        : crypto.randomBytes(16).toString('hex');
     const numericCgpa = Number(cgpa ?? 8.0);
     if (Number.isNaN(numericCgpa) || numericCgpa < 0 || numericCgpa > 10) {
       res.status(400).json({ error: 'CGPA must be between 0.0 and 10.0.' });
@@ -118,11 +117,11 @@ async function startServer() {
     const db = loadDatabase();
     const normalizedEmail = email.trim().toLowerCase();
     if (db.users.some((u) => u.email.toLowerCase() === normalizedEmail)) {
-      res.status(409).json({ error: 'An account with this email already exists. Please sign in.' });
+      res.status(409).json({ error: 'A student profile with this email already exists.' });
       return;
     }
 
-    const { hash, salt } = hashPassword(password);
+    const { hash, salt } = hashPassword(effectivePassword);
     const id = `stu-${crypto.randomUUID().slice(0, 8)}`;
     const newUser: StoredUser = {
       id,
@@ -200,17 +199,21 @@ async function startServer() {
     res.status(201).json({ token, user: sanitizeUser(newUser) });
   });
 
-  app.post('/api/auth/login', (req, res) => {
-    const { email, password } = req.body ?? {};
-    if (!email || !password || typeof email !== 'string' || typeof password !== 'string') {
-      res.status(400).json({ error: 'Email and password are required.' });
-      return;
+  app.post('/api/auth/session', (req, res) => {
+    const { role, userId } = (req.body ?? {}) as { role?: 'student' | 'admin'; userId?: string };
+    const db = loadDatabase();
+    let user: StoredUser | undefined;
+
+    if (typeof userId === 'string' && userId.trim()) {
+      user = db.users.find((u) => u.id === userId.trim());
+    } else if (role === 'admin') {
+      user = db.users.find((u) => u.role === 'admin');
+    } else {
+      user = db.users.find((u) => u.id === 'stu-ananya') ?? db.users.find((u) => u.role === 'student');
     }
 
-    const db = loadDatabase();
-    const user = db.users.find((u) => u.email.toLowerCase() === email.trim().toLowerCase());
-    if (!user || !verifyPassword(password, user.passwordHash, user.passwordSalt)) {
-      res.status(401).json({ error: 'Invalid email or password.' });
+    if (!user) {
+      res.status(404).json({ error: 'Requested profile not found.' });
       return;
     }
 
@@ -221,6 +224,22 @@ async function startServer() {
     });
 
     res.json({ token, user: sanitizeUser(user) });
+  });
+
+  app.get('/api/profiles', requireAuth, (_req, res) => {
+    const db = loadDatabase();
+    const profiles = db.users
+      .filter((u) => u.role === 'student')
+      .map((u) => ({
+        id: u.id,
+        name: u.name,
+        email: u.email,
+        branch: u.branch,
+        cgpa: u.cgpa,
+        targetRole: u.targetRole,
+        readinessOverall: u.readiness.overall,
+      }));
+    res.json({ profiles });
   });
 
   app.get('/api/auth/me', requireAuth, (req: AuthedRequest, res) => {

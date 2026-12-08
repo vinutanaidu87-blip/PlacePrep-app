@@ -1,11 +1,12 @@
 import React, { useEffect, useState } from 'react';
-import { Check, Plus, Save } from 'lucide-react';
-import { api } from '../lib/api';
+import { Check, Plus, Save, UserPlus, Users } from 'lucide-react';
+import { api, type StudentProfileSummary } from '../lib/api';
 import type { StudentProfile } from '../types';
 
 interface StudentProfileViewProps {
   user: StudentProfile;
   onUserUpdated: (user: StudentProfile) => void;
+  onProfileActivated?: (user: StudentProfile, token: string) => Promise<void>;
 }
 
 const BRANCH_OPTIONS = [
@@ -16,7 +17,11 @@ const BRANCH_OPTIONS = [
   'Mechanical Engineering',
 ];
 
-export const StudentProfileView: React.FC<StudentProfileViewProps> = ({ user, onUserUpdated }) => {
+export const StudentProfileView: React.FC<StudentProfileViewProps> = ({
+  user,
+  onUserUpdated,
+  onProfileActivated,
+}) => {
   const [name, setName] = useState(user.name);
   const [branch, setBranch] = useState(user.branch);
   const [graduationYear, setGraduationYear] = useState(user.graduationYear);
@@ -31,6 +36,31 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({ user, on
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  // Passwordless profile switching & creation
+  const [profiles, setProfiles] = useState<StudentProfileSummary[]>([]);
+  const [switchingId, setSwitchingId] = useState<string | null>(null);
+  const [newName, setNewName] = useState('');
+  const [newEmail, setNewEmail] = useState('');
+  const [newBranch, setNewBranch] = useState(BRANCH_OPTIONS[0]);
+  const [newCgpa, setNewCgpa] = useState('8.20');
+  const [newRole, setNewRole] = useState('Software Development Engineer');
+  const [newGradYear, setNewGradYear] = useState('2027');
+  const [newCollege, setNewCollege] = useState('National Institute of Technology');
+  const [creating, setCreating] = useState(false);
+  const [profileActionError, setProfileActionError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const loadProfiles = async () => {
+      try {
+        const res = await api.listProfiles();
+        setProfiles(res.profiles);
+      } catch {
+        // non-blocking
+      }
+    };
+    void loadProfiles();
+  }, [user.id]);
 
   useEffect(() => {
     setName(user.name);
@@ -261,6 +291,194 @@ export const StudentProfileView: React.FC<StudentProfileViewProps> = ({ user, on
           </div>
         </div>
       </form>
+
+      {onProfileActivated && (
+        <div className="bg-white border border-slate-200/90 shadow-2xs rounded-xl p-6 space-y-6">
+          <div>
+            <h3 className="font-display text-base font-bold text-slate-900 flex items-center gap-2">
+              <Users className="w-4 h-4 text-blue-600" />
+              <span>Switch or Add Student Profile</span>
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Switch directly between student profiles or create a new one without passwords.
+            </p>
+          </div>
+
+          {profileActionError && (
+            <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-700">
+              {profileActionError}
+            </div>
+          )}
+
+          {profiles.length > 0 && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {profiles.map((p) => {
+                const isCurrent = p.id === user.id;
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    disabled={isCurrent || switchingId === p.id}
+                    onClick={async () => {
+                      setProfileActionError(null);
+                      setSwitchingId(p.id);
+                      try {
+                        const res = await api.session({ userId: p.id });
+                        await onProfileActivated(res.user, res.token);
+                      } catch (err) {
+                        setProfileActionError(
+                          err instanceof Error ? err.message : 'Could not switch profile.'
+                        );
+                      } finally {
+                        setSwitchingId(null);
+                      }
+                    }}
+                    className={`p-3.5 rounded-lg border text-left transition-colors ${
+                      isCurrent
+                        ? 'border-blue-600 bg-blue-50/50'
+                        : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-semibold text-slate-900 truncate">{p.name}</span>
+                      <span className="font-mono text-xs font-bold text-blue-600 tabular-nums shrink-0">
+                        {p.readinessOverall}%
+                      </span>
+                    </div>
+                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
+                      {p.branch} · CGPA {p.cgpa.toFixed(2)}
+                    </p>
+                    <p className="text-[11px] text-violet-700 mt-1">
+                      {isCurrent ? 'Active Profile' : switchingId === p.id ? 'Switching...' : 'Open Workspace →'}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setProfileActionError(null);
+              if (newName.trim().length < 2) {
+                setProfileActionError('Please enter a full name (at least 2 characters).');
+                return;
+              }
+              const parsedCgpa = Number(newCgpa);
+              if (Number.isNaN(parsedCgpa) || parsedCgpa < 0 || parsedCgpa > 10) {
+                setProfileActionError('CGPA must be between 0.0 and 10.0.');
+                return;
+              }
+              const parsedYear = Number(newGradYear);
+              if (Number.isNaN(parsedYear) || parsedYear < 2024 || parsedYear > 2032) {
+                setProfileActionError('Graduation year must be between 2024 and 2032.');
+                return;
+              }
+              setCreating(true);
+              try {
+                const res = await api.register({
+                  name: newName.trim(),
+                  email: newEmail.trim(),
+                  branch: newBranch,
+                  graduationYear: parsedYear,
+                  cgpa: parsedCgpa,
+                  targetRole: newRole.trim() || 'Software Development Engineer',
+                  college: newCollege.trim() || 'National Institute of Technology',
+                });
+                setNewName('');
+                setNewEmail('');
+                await onProfileActivated(res.user, res.token);
+              } catch (err) {
+                setProfileActionError(
+                  err instanceof Error ? err.message : 'Unable to create student profile.'
+                );
+              } finally {
+                setCreating(false);
+              }
+            }}
+            className="pt-5 border-t border-slate-100 space-y-3"
+          >
+            <p className="text-xs font-semibold text-slate-800 flex items-center gap-1.5">
+              <UserPlus className="w-3.5 h-3.5 text-violet-600" />
+              <span>Create New Student Profile</span>
+            </p>
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              <input
+                type="text"
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Full Name"
+                required
+                className="px-3 py-2 text-xs border border-slate-200 rounded-lg"
+              />
+              <input
+                type="email"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+                placeholder="Email (student@campus.edu)"
+                required
+                className="px-3 py-2 text-xs border border-slate-200 rounded-lg"
+              />
+              <select
+                value={newBranch}
+                onChange={(e) => setNewBranch(e.target.value)}
+                className="px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg"
+              >
+                {BRANCH_OPTIONS.map((b) => (
+                  <option key={b} value={b}>
+                    {b}
+                  </option>
+                ))}
+              </select>
+              <input
+                type="number"
+                step="0.01"
+                min="0"
+                max="10"
+                value={newCgpa}
+                onChange={(e) => setNewCgpa(e.target.value)}
+                placeholder="CGPA"
+                required
+                className="px-3 py-2 text-xs font-mono tabular-nums border border-slate-200 rounded-lg"
+              />
+              <input
+                type="text"
+                value={newRole}
+                onChange={(e) => setNewRole(e.target.value)}
+                placeholder="Target Role"
+                className="px-3 py-2 text-xs border border-slate-200 rounded-lg"
+              />
+              <div className="flex gap-2">
+                <input
+                  type="number"
+                  min="2024"
+                  max="2032"
+                  value={newGradYear}
+                  onChange={(e) => setNewGradYear(e.target.value)}
+                  placeholder="Year"
+                  className="w-24 px-3 py-2 text-xs font-mono tabular-nums border border-slate-200 rounded-lg"
+                />
+                <input
+                  type="text"
+                  value={newCollege}
+                  onChange={(e) => setNewCollege(e.target.value)}
+                  placeholder="Institution"
+                  className="flex-1 min-w-0 px-3 py-2 text-xs border border-slate-200 rounded-lg"
+                />
+              </div>
+            </div>
+            <button
+              type="submit"
+              disabled={creating}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 disabled:opacity-60 rounded-lg whitespace-nowrap"
+            >
+              <UserPlus className="w-3.5 h-3.5" />
+              <span>{creating ? 'Creating...' : 'Create & Open Profile'}</span>
+            </button>
+          </form>
+        </div>
+      )}
     </div>
   );
 };
