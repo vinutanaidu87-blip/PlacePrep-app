@@ -297,33 +297,35 @@ export const DashboardOverview: React.FC<DashboardOverviewProps> = ({
         </div>
 
         {/* 4 Weighted Progress Bars */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mt-6 pt-6 border-t border-slate-100">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 mt-6 pt-6 border-t border-slate-100">
           {pillars.map((p) => (
             <button
               key={p.label}
               type="button"
               onClick={p.action}
-              className="text-left group p-2.5 -m-2.5 rounded-lg hover:bg-slate-50/80 transition-colors focus:outline-none"
+              className="text-left group flex flex-col justify-between p-4 rounded-xl bg-slate-50/75 hover:bg-white border border-slate-200/80 hover:border-blue-300/90 hover:shadow-sm transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500/40"
             >
-              <div className="flex items-center justify-between text-sm">
-                <span className="font-medium text-slate-700 group-hover:text-blue-600 transition-colors">
+              <div className="flex items-start justify-between gap-2">
+                <span className="text-xs font-semibold text-slate-700 group-hover:text-blue-700 transition-colors leading-snug">
                   {p.label}
                 </span>
-                <span className="font-mono font-semibold text-slate-900 tabular-nums">
-                  {p.score}%
-                </span>
+                <ArrowRight className="w-3.5 h-3.5 text-slate-300 group-hover:text-blue-600 group-hover:translate-x-0.5 transition-all shrink-0 mt-0.5" />
               </div>
-              <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden mt-2.5">
-                <div
-                  className={`h-full ${p.color} rounded-full transition-all duration-300`}
-                  style={{ width: `${p.score}%` }}
-                />
-              </div>
-              <div className="flex items-center justify-between mt-1.5">
-                <p className="text-[11px] text-slate-400">{p.weight}</p>
-                <span className="text-[11px] font-medium text-blue-600 opacity-0 group-hover:opacity-100 transition-opacity">
-                  Open →
-                </span>
+
+              <div className="mt-3">
+                <div className="flex items-baseline justify-between gap-2">
+                  <span className="font-mono text-xl font-bold text-slate-900 tabular-nums tracking-tight">
+                    {p.score}
+                    <span className="text-xs font-semibold text-slate-400 ml-0.5">%</span>
+                  </span>
+                  <span className="text-[11px] font-medium text-slate-400">{p.weight}</span>
+                </div>
+                <div className="w-full h-2 bg-slate-200/75 rounded-full overflow-hidden mt-2">
+                  <div
+                    className={`h-full ${p.color} rounded-full transition-all duration-300`}
+                    style={{ width: `${p.score}%` }}
+                  />
+                </div>
               </div>
             </button>
           ))}
